@@ -96,6 +96,11 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     }
 
     tex_color = textureSample(t_texture0, s_sampler, final_uv);
+    // discardすることで隅が四角でない場合の
+    // 空白がなくなるがうまく調整しないとノイズみたいになる
+    // if tex_color.a == 0.0 {
+    //     discard;
+    // }
 
     // 全てのテクスチャをカラーフィルター対象にする
     // 状態による色替えや無効表現が必要なので

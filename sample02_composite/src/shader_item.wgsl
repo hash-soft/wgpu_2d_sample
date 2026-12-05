@@ -65,9 +65,10 @@ fn vs_main(
 
 // Fragment shader
 
-// サイズ同じ難で配列にできるな
 @group(1) @binding(0)
 var t_texture0: texture_2d<f32>;
+@group(1) @binding(1)
+var t_texture1: texture_2d<f32>;
 @group(2) @binding(0)
 var s_sampler: sampler;
 
@@ -77,6 +78,7 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
 
     switch in.texture_index {
         case 0 { tex_color = textureSample(t_texture0, s_sampler, in.tex_coords); }
+        case 1 { tex_color = textureSample(t_texture1, s_sampler, in.tex_coords); }
         default {
             discard;
             break;

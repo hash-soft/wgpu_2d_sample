@@ -126,14 +126,13 @@ pub struct FrameRenderer {
     queue: wgpu::Queue,
     render_pipeline: wgpu::RenderPipeline, // 転送用パイプライン
     uniform_bind_group: wgpu::BindGroup,
-    #[allow(dead_code)]
-    texture: Texture,
     texture_bind_group: wgpu::BindGroup,
     #[allow(dead_code)]
     sampler: wgpu::Sampler,
     sampler_bind_group: wgpu::BindGroup,
     frames: Vec<FrameInstance>,
     frame_instance_buffer: wgpu::Buffer,
+    skin_size: (u32, u32),
     remain_instance_count: usize,
     offset_z: f32,
 }
@@ -143,23 +142,18 @@ impl FrameRenderer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         logical_size: (f32, f32),
-        frame_bytes: &[u8],
-        format: wgpu::TextureFormat,
+        skin_texture: &Texture,
         initial_window_count: usize,
     ) -> anyhow::Result<Self> {
         let logical_size = [logical_size.0, logical_size.1];
+        let skin_size = (skin_texture.texture.width(), skin_texture.texture.height());
 
-        // ウィンドウスキンは１枚だけ
-        let texture = Texture::from_bytes(&device, &queue, frame_bytes, format, "Texture 2D")?;
         // グローバル
         let uniform_bind_group_layout = Self::create_uniform_bind_group_layout(&device);
         let uniform_buffer = Self::create_uniform_buffer(
             &device,
             logical_size,
-            [
-                texture.texture.width() as f32,
-                texture.texture.height() as f32,
-            ],
+            [skin_size.0 as f32, skin_size.1 as f32],
         );
         let uniform_bind_group =
             Self::create_uniform_bind_group(&device, &uniform_bind_group_layout, &uniform_buffer);
@@ -167,7 +161,7 @@ impl FrameRenderer {
         // テクスチャー
         let texture_bind_group_layout = Self::create_texture_bind_group_layout(&device);
         let texture_bind_group =
-            Self::create_texture_bind_group(&device, &texture_bind_group_layout, &texture);
+            Self::create_texture_bind_group(&device, &texture_bind_group_layout, skin_texture);
 
         // サンプラー
         let sampler_bind_group_layout = Self::create_sampler_bind_group_layout(&device);
@@ -178,7 +172,7 @@ impl FrameRenderer {
         // パイプライン
         let render_pipeline = Self::create_pipeline(
             &device,
-            format,
+            skin_texture.texture.format(),
             &texture_bind_group_layout,
             &sampler_bind_group_layout,
         );
@@ -199,22 +193,26 @@ impl FrameRenderer {
             queue: queue.clone(),
             render_pipeline,
             uniform_bind_group,
-            texture,
             texture_bind_group,
             sampler,
             sampler_bind_group,
             frames,
             frame_instance_buffer,
+            skin_size,
             remain_instance_count: initial_frame_count,
             offset_z: 1.0 / 512.0,
         })
     }
 
-    pub fn remain_instance_count(&self) -> usize {
+    pub fn frames_len(&self) -> usize {
+        self.frames.len()
+    }
+
+    pub fn remain_frames_count(&self) -> usize {
         self.remain_instance_count
     }
 
-    pub fn back_remain_instance_count(&mut self, count: usize) {
+    pub fn back_remain_frames_count(&mut self, count: usize) {
         println!(
             "back_remain_instance_count: {} + {} = {}",
             self.remain_instance_count,
@@ -283,12 +281,18 @@ impl FrameRenderer {
         let end = self.remain_instance_count;
         let start = end - 10;
         let slice = &mut self.frames[start..end];
-        let tex_size = (self.texture.texture.width(), self.texture.texture.height());
 
         if skin_type == 0 {
-            Self::set_simple_skin(slice, &tex_size, position, frame_size, z);
+            Self::set_simple_skin(slice, &self.skin_size, position, frame_size, z);
         } else {
-            Self::set_gorgeous_skin(slice, &tex_size, position, frame_size, z, self.offset_z);
+            Self::set_gorgeous_skin(
+                slice,
+                &self.skin_size,
+                position,
+                frame_size,
+                z,
+                self.offset_z,
+            );
         }
         self.remain_instance_count = start;
     }
@@ -323,7 +327,7 @@ impl FrameRenderer {
                 [frame_size.0 - 8.0, frame_size.1 - 8.0],
                 [0.0, 0.0],
                 [0.5, 0.5],
-                offset_z, // タイリングで更新されるので描画可能最小値
+                z - offset_z, // 背景部2と範囲が同じなので背景部2より下
                 0,
             ),
             // 背景部2 タイリング
@@ -332,7 +336,7 @@ impl FrameRenderer {
                 [frame_size.0 - 8.0, frame_size.1 - 8.0],
                 [0.0, 0.5],
                 [0.5, 0.5],
-                z,
+                z, // 4隅と描画範囲が重複するので一段下にしておく必要がある
                 1,
             ),
             // 4隅 uvは 1/8 左上右上左下右下

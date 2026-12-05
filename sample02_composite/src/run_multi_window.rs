@@ -2,13 +2,16 @@
 /// ウィンドウフレーム
 /// - * 完了のはず
 /// todo ウィンドウ項目
-/// - カーソル表示
+/// - メッセージ表示（ItemBounds left top right bottom）
 /// - カラーエフェクト
-/// - メッセージ表示
+/// - システムキャッシュ
+/// - キャッシュテクスチャまたがり
 /// todo メニュー
 /// - 複数ウィンドウ管理
 /// todo リサイズ
 /// - 同じサイズの時はリセットしないようにする
+/// todo 最後
+/// - todo をとる
 use std::{iter, sync::Arc, vec};
 use winit::{
     application::ApplicationHandler,
@@ -24,12 +27,13 @@ use crate::{
         self,
         data::{Ram, Rom, Scene},
         frame_renderer::FrameRenderer,
+        item_renderer::{ItemRenderer, TextPaint},
         key::InputState,
         map_data::MapData,
-        text_renderer::{TextPaint, TextRenderer},
         texture::Texture,
         tile::{TileDrawGroup, TileInstance},
         utils::{DeviceParams, get_monitor_max_resolution, max_texture_dimension_2d},
+        window::{CursorType, IconPaint, ItemBounds, WindowManager},
     },
 };
 
@@ -58,6 +62,7 @@ struct FragmentUniforms {
 }
 
 const WORLD_INITIAL_POS: [f32; 2] = [7712.0, 8064.0];
+const MESSAGE_WINDOW_ID: u32 = 2;
 
 pub struct State {
     device_params: DeviceParams,
@@ -85,8 +90,10 @@ pub struct State {
     map_count: u32,
     tile_draw_groups: Vec<TileDrawGroup>,
     frame_renderer: FrameRenderer,
-    text_renderer: TextRenderer,
+    item_renderer: ItemRenderer,
     game_window: sub::window::WindowManager,
+    #[allow(dead_code)]
+    skin_texture: Texture,
     input: InputState,
     rom: Rom,
     ram: Ram,
@@ -473,7 +480,20 @@ impl State {
         let device_params =
             DeviceParams::new(monitor_size, max_texture_dimension_2d, target_logical_size);
 
-        let mut text_renderer = TextRenderer::new(
+        let frame_bytes: &[u8] = include_bytes!("../../image/window/Window_vl.png");
+        // まず実績のあるほうで試してみる
+        //let frame_bytes: &[u8] = include_bytes!("../../image/window/WindowBase_blue.png");
+        let skin_texture =
+            Texture::from_bytes(&device, &queue, frame_bytes, config.format, "Texture 2D")?;
+        let frame_renderer = FrameRenderer::new(
+            &device,
+            &queue,
+            device_params.target_logical_size,
+            &skin_texture,
+            50,
+        )?;
+
+        let mut item_renderer = ItemRenderer::new(
             &device,
             &queue,
             device_params.target_logical_size,
@@ -482,27 +502,14 @@ impl State {
                 .monitor_size()
                 .0
                 .max(device_params.monitor_size().1),
-            config.format,
+            &skin_texture,
         );
 
-        text_renderer.add_font(include_bytes!("../../fonts/mplus-2m-regular.ttf"));
-        text_renderer.add_font(include_bytes!("../../fonts/GenEiPOPlePw-Bk.ttf"));
-        text_renderer.add_font(include_bytes!("../../fonts/yosugaraver1_2.ttf"));
+        item_renderer.add_font(include_bytes!("../../fonts/mplus-2m-regular.ttf"));
+        item_renderer.add_font(include_bytes!("../../fonts/GenEiPOPlePw-Bk.ttf"));
+        item_renderer.add_font(include_bytes!("../../fonts/yosugaraver1_2.ttf"));
 
-        let frame_bytes: &[u8] = include_bytes!("../../image/window/Window_vl.png");
-        // まず実績のあるほうで試してみる
-        //let frame_bytes: &[u8] = include_bytes!("../../image/window/WindowBase_blue.png");
-        let frame_renderer = FrameRenderer::new(
-            &device,
-            &queue,
-            device_params.target_logical_size,
-            // 画面サイズをカバーできるサイズ
-            frame_bytes,
-            config.format,
-            50,
-        )?;
-
-        let game_window = sub::window::WindowManager::new();
+        let game_window = sub::window::WindowManager::new(&device, &item_renderer);
         let depth_texture = Texture::create_depth_texture(&device, size.width, size.height);
 
         // サイズガードを追加した場合は有効にしないと最初のサイズ設定がスキップされる
@@ -530,9 +537,10 @@ impl State {
             map_data_list,
             map_count: 0,
             tile_draw_groups,
-            text_renderer,
             frame_renderer,
+            item_renderer,
             game_window,
+            skin_texture,
             input: InputState::default(),
             rom: Rom::new(),
             ram: Ram::new(),
@@ -574,29 +582,36 @@ impl State {
 
             self.depth_texture = Texture::create_depth_texture(&self.device, width, height);
             self.game_window.resize_screen(
-                &mut self.text_renderer,
+                &mut self.item_renderer,
                 width,
                 height,
                 self.device_params.target_logical_size,
             );
             // フレームを設定しなおす必要はないのでテキストだけ
-            self.game_window.clear_text(&mut self.text_renderer);
+            self.game_window.clear_item(&mut self.item_renderer);
+            self.item_renderer.submit(true); // todo とりあえず一時しのぎ
             self.draw_all_text();
-            self.text_renderer.submit(true);
         }
     }
 
     fn draw_all_text(&mut self) {
-        for i in 0..self.game_window.window_len() {
-            let menu_index = self.game_window.item_id(i).unwrap();
+        for i in 0..self.game_window.windows().len() {
+            let menu_index = self.game_window.item_id(i as u32).unwrap();
+            self.game_window.repaire_window();
             // とりあえず最後だけアクティブにする
-            self.draw_text_normal(i, menu_index, i == self.game_window.window_len() - 1);
+            self.draw_items(
+                i as u32,
+                menu_index,
+                i == self.game_window.windows().len() - 1,
+            );
         }
+        self.game_window
+            .write_item_buffer(&self.item_renderer, 0..self.game_window.items().len());
     }
 
     pub fn save_offscreen_png(&self, path: &std::path::Path) -> anyhow::Result<()> {
-        let width: u32 = self.text_renderer.texture_dimension();
-        let height: u32 = self.text_renderer.texture_dimension();
+        let width: u32 = self.item_renderer.texture_dimension();
+        let height: u32 = self.item_renderer.texture_dimension();
         let row_bytes = width * 4; // RGBA8
         let alignment = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let padded_bytes_per_row = row_bytes.div_ceil(alignment) * alignment;
@@ -615,7 +630,7 @@ impl State {
             });
         encoder.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
-                texture: &self.text_renderer.textures()[0].texture,
+                texture: &self.item_renderer.textures()[0].texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
@@ -896,31 +911,14 @@ impl State {
         }
         if self.input.menu {
             // メニューを増やす
-            // next : テクスチャ切り替えはいったん置いておいて次メニューを表示する
-            // 元のメニューは暗くなるようにする
-            match self.ram.current_menu_index {
-                0 => self.ram.start_menu_index = Some(1),
-                1 => {} // todo 上限時はメッセージを表示する
-                _ => {}
-            }
+            // todo: テクスチャ切り替えはいったん置いておく
+            // ここに入ってくる時点で1以上
+            self.next_menu();
         } else if self.input.cancel {
             // メニューを減らす
-            self.game_window
-                .pop_window(&mut self.frame_renderer, &mut self.text_renderer);
-            self.remove_text_cache(self.ram.current_menu_index);
-            self.text_renderer.submit(false);
-            // 直前のウィンドウの色を戻す
-            let last_frame = self.game_window.frame_ranges().last().cloned();
-            let last_text = self.game_window.item_ranges().last().cloned();
-            // 範囲の色を変える
-            if let (Some(last_frame), Some(last_text)) = (last_frame, last_text) {
-                self.game_window
-                    .set_frame_color(&mut self.frame_renderer, last_frame, true);
-                self.game_window
-                    .set_text_color(&mut self.text_renderer, last_text, true);
-            }
-            // 0になったらマップに戻る
-            if self.game_window.window_len() == 0 {
+            self.end_one_menu();
+            // 空になったらマップに戻る
+            if self.game_window.windows().is_empty() {
                 self.ram.next_scene = Some(Scene::Map);
             }
         }
@@ -929,51 +927,256 @@ impl State {
         self.input.cancel = false;
     }
 
+    fn next_menu(&mut self) {
+        // 2つウィンドウが表示されているときはメッセージウィンドウを出すようにする
+        match self.game_window.windows().len() {
+            1 => self.ram.start_menu_index = Some(1),
+            2 => {
+                self.ram.start_menu_index = {
+                    self.ram.ref_text_index = 0;
+                    // boundsに使うendを初期化
+                    self.ram.message_state_ends.fill(0.0);
+                    // 最初の表示メッセージを設定 mapのところでフォーマットを行う
+                    self.ram.disp_texts = self.rom.texts[0]
+                        .lines()
+                        .map(|line| line.to_string())
+                        .collect();
+                    // サイズが不足している場合は空を入れる
+                    if self.ram.disp_texts.len() < 3 {
+                        self.ram.disp_texts.resize(3, String::default());
+                    }
+                    self.ram.ref_text_index = 0;
+                    Some(MESSAGE_WINDOW_ID)
+                }
+            }
+            // メッセージウィンドウが表示されているとき
+            3 => {
+                // 1つ目のテキストが終わってポーズ状態になっている時だけ2つ目のテキストを表示するようにする
+                if self.ram.ref_text_index >= 1 || self.ram.messaging {
+                    return;
+                }
+                // 表示しているテキストキャッシュをクリア
+                self.remove_text_cache(MESSAGE_WINDOW_ID);
+                self.ram.ref_text_index += 1;
+                self.ram.message_state_ends.fill(0.0);
+                self.ram.disp_texts = self.rom.texts[self.ram.ref_text_index as usize]
+                    .lines()
+                    .map(|line| line.to_string())
+                    .collect();
+                if self.ram.disp_texts.len() < 3 {
+                    self.ram.disp_texts.resize(3, String::default());
+                }
+                self.ram.next_message = true;
+            }
+            _ => {}
+        }
+    }
+
+    fn end_one_menu(&mut self) {
+        // メニューを減らす
+        let window = self.game_window.pop_window(&mut self.frame_renderer);
+        if let Some(window) = window {
+            self.remove_text_cache(window.item_id());
+        }
+        // todo:テクスチャ単位でsubmitを行う必要がある
+        self.item_renderer.submit(false);
+        // アクティブに戻す
+        let last_len = self.game_window.windows().len();
+        if last_len > 0 {
+            let index = last_len - 1;
+            self.game_window.change_active(index, true, true);
+        }
+        // 直前のウィンドウの色を戻す
+        let last_frame = self.game_window.frame_ranges().last().cloned();
+        let last_item = self.game_window.item_ranges().last().cloned();
+        // 範囲の色を変える
+        if let Some(last_frame) = last_frame {
+            self.game_window
+                .set_frame_color(&mut self.frame_renderer, &last_frame, true);
+        }
+        if let Some(item) = last_item {
+            self.game_window.set_item_color(&item, true);
+            self.game_window
+                .write_item_buffer(&self.item_renderer, item.start as usize..item.end as usize);
+        }
+    }
+
     fn update_menu(&mut self) {
         let start_menu_index = if let Some(index) = self.ram.start_menu_index {
             index
         } else {
-            // カーソルの点滅などを行う
+            // 次のメッセージがある場合
+            if self.ram.next_message {
+                let index = (self.game_window.windows().len() - 1) as u32;
+                // rangeを0にする
+                self.game_window.truncate_item(index, 0);
+                self.draw_message(index, MESSAGE_WINDOW_ID, true);
+                let range = self.game_window.item_ranges().last();
+                if let Some(range) = range {
+                    self.game_window.write_item_buffer(
+                        &self.item_renderer,
+                        range.start as usize..range.end as usize,
+                    );
+                }
+                self.ram.messaging = true;
+                self.ram.message_row = 0;
+                self.ram.next_message = false;
+                return;
+            }
+            if self.ram.messaging {
+                self.messageing();
+            } else {
+                self.game_window.update(&mut self.item_renderer);
+            }
             return;
         };
 
         let window = &self.rom.windows[start_menu_index as usize];
 
-        // 最後のフレームとテキストの範囲を取得しておく
+        // 最後の要素を取得しておく
+        let last_len = self.game_window.windows().len();
         let last_frame = self.game_window.frame_ranges().last().cloned();
-        let last_text = self.game_window.item_ranges().last().cloned();
+        let last_item = self.game_window.item_ranges().last().cloned();
 
         // フレーム
         let index = self
             .game_window
-            .create_window(start_menu_index, window.position, window.size)
+            .create_window(start_menu_index, window.position, window.size, true)
             .unwrap();
         self.game_window.begin_build_frame(&self.frame_renderer);
         self.game_window
             .build_frame(&mut self.frame_renderer, index);
         self.game_window.end_build_frame(&self.frame_renderer);
 
-        // todo 1枚ずつしか描画できないので自動で作成することはせずインデックスを指定する
-        // 領域がなくなったら外で追加して別インデックスを指定することにする
+        // 1枚ずつしか描画できないので自動で作成することはせずインデックスを指定する
+        // todo:領域がなくなったら外で追加して別インデックスを指定することにする
         // 順序としては次
         // 1.最初のインデックスで試す
         // 2.領域がなければ次のインデックス
         // 3.既存のインデックスになければ新規作成
         // 注) 次のインデックスにまたがる際にコマンドを回収して描画する
-        self.draw_text_normal(index, start_menu_index, true);
-        // todo 描画するテクスチャごとにsubmitを発行しないといけない
-        // なのでdraw_text_normalのなかに埋め込まれる感じ
-        self.text_renderer.submit(false);
+        self.draw_items(index, start_menu_index, true);
 
+        let mut end_frame = self.frame_renderer.frames_len() as u32;
+        let mut start_item = 0;
+        // 非アクティブにする
+        if last_len > 0 {
+            let index = last_len - 1;
+            self.game_window.change_active(index, false, true);
+        }
         // 範囲の色を変える
-        if let (Some(last_frame), Some(last_text)) = (last_frame, last_text) {
+        if let Some(frame) = last_frame {
             self.game_window
-                .set_frame_color(&mut self.frame_renderer, last_frame, false);
-            self.game_window
-                .set_text_color(&mut self.text_renderer, last_text, false);
+                .set_frame_color(&mut self.frame_renderer, &frame, false);
+            end_frame = frame.end;
+        }
+        // start = 残り数 end = lastのend
+        self.frame_renderer
+            .write_buffer(self.frame_renderer.remain_frames_count() as usize..end_frame as usize);
+        if let Some(item) = last_item {
+            self.game_window.set_item_color(&item, false);
+            start_item = item.start;
+        }
+        self.game_window.write_item_buffer(
+            &self.item_renderer,
+            start_item as usize..self.game_window.items().len(),
+        );
+
+        if start_menu_index == MESSAGE_WINDOW_ID {
+            // メッセージを開始する
+            self.ram.messaging = true;
+            self.ram.message_row = 0;
         }
 
         self.ram.start_menu_index = None;
+    }
+
+    fn draw_items(&mut self, index: u32, menu_index: u32, enable: bool) {
+        if menu_index == MESSAGE_WINDOW_ID {
+            self.draw_message(index, menu_index, enable);
+        } else {
+            self.draw_text_normal(index, menu_index, enable);
+        }
+    }
+
+    fn draw_message(&mut self, index: u32, menu_index: u32, enable: bool) {
+        // アクセスインデックスを保持しておく
+        self.ram.message_index = self.game_window.items().len() as u32;
+        // 表示する文字をすべて作っておく
+        let window = &self.rom.windows[menu_index as usize];
+        let paint = TextPaint {
+            font_index: 1,
+            font_size: window.font_size,
+            font_weight: 400,
+            line_width: 4,
+            color: [255, 255, 255, 255],
+            line_color: [0, 0, 0, 128],
+            enable,
+        };
+
+        let inner_size = WindowManager::inner_size(&window.size);
+        let height = window.height as f32;
+        self.game_window.build_text(
+            &mut self.item_renderer,
+            index,
+            16.0,
+            16.0,
+            &self.ram.disp_texts[0],
+            &paint,
+            Some(&ItemBounds::new(
+                0.0,
+                0.0,
+                self.ram.message_state_ends[0],
+                inner_size.1,
+            )),
+        );
+        self.game_window.build_text(
+            &mut self.item_renderer,
+            index,
+            16.0,
+            16.0 + height,
+            &self.ram.disp_texts[1],
+            &paint,
+            Some(&ItemBounds::new(
+                0.0,
+                0.0,
+                self.ram.message_state_ends[1],
+                inner_size.1,
+            )),
+        );
+        self.game_window.build_text(
+            &mut self.item_renderer,
+            index,
+            16.0,
+            16.0 + height * 2.0,
+            &self.ram.disp_texts[2],
+            &paint,
+            Some(&ItemBounds::new(
+                0.0,
+                0.0,
+                self.ram.message_state_ends[2],
+                inner_size.1,
+            )),
+        );
+
+        // ポーズアイコンの参照位置保存
+        self.game_window.save_cursor_point(CursorType::Pause);
+        // アイコン1番目
+        let paint = IconPaint {
+            size: [24.0, 24.0],
+            uv_size: [24.0 / 192.0, 24.0 / 192.0],
+            enable: true,
+        };
+        self.game_window.build_icon(
+            index,
+            inner_size.0 / 2.0 - 12.0,
+            inner_size.1 - 24.0,
+            &[144.0 / 192.0, 96.0 / 192.0],
+            &paint,
+        );
+
+        self.game_window.end_build_item();
+        self.item_renderer.submit(false);
     }
 
     fn draw_text_normal(&mut self, index: u32, menu_index: u32, enable: bool) {
@@ -988,37 +1191,110 @@ impl State {
             line_color: [0, 0, 0, 128],
             enable,
         };
-        self.game_window.begin_build_text(&self.text_renderer);
         let height = window.height as f32;
         for i in 0..window.texts.len() {
             let y = i as f32 * height;
             self.game_window.build_text(
-                &mut self.text_renderer,
+                &mut self.item_renderer,
                 index,
                 36.0,
                 y,
                 &window.texts[i],
                 &paint,
+                None,
             );
         }
-        self.game_window.end_build_text(&self.text_renderer);
+        // todo: 使ったテクスチャの数分実行する必要がある
+        // 外でループして切り替わりタイミングでsubmit、その後続きからできるようにしたほうがいいな
+        self.item_renderer.submit(false);
+
+        // カーソルの参照位置保存
+        self.game_window.save_cursor_point(CursorType::Select);
+        // アイコン
+        let paint = IconPaint {
+            size: [12.0, 24.0],
+            uv_size: [12.0 / 192.0, 24.0 / 192.0],
+            enable: true,
+        };
+        self.game_window
+            .build_icon(index, 18.0, 12.0, &[156.0 / 192.0, 36.0 / 192.0], &paint);
+
+        self.game_window.end_build_item();
+    }
+
+    /// メッセージ少しづつ表示する
+    fn messageing(&mut self) {
+        if !self.ram.messaging {
+            return;
+        }
+
+        let index = self.ram.message_index + self.ram.message_row;
+        let window = &self.rom.windows[MESSAGE_WINDOW_ID as usize];
+        let row_index = self.ram.message_row as usize;
+        self.ram.message_state_ends[row_index] += 32.0;
+        // 範囲を作る
+        let inner_size = WindowManager::inner_size(&window.size);
+        // boundsの縦は制限がないので変更しなくてOK
+        let bounds = ItemBounds::new(
+            0.0,
+            0.0,
+            self.ram.message_state_ends[row_index],
+            inner_size.1,
+        );
+        self.game_window.build_clipping_text(
+            MESSAGE_WINDOW_ID,
+            index,
+            16.0,
+            16.0 + (window.height as f32 * self.ram.message_row as f32),
+            4,
+            &bounds,
+        );
+        let start = index as usize;
+        self.game_window
+            .write_item_buffer(&self.item_renderer, start..start + 1);
+
+        let Some((item_width, _)) = self.game_window.get_item_size(index as usize) else {
+            // とれなかったら終了
+            self.ram.messaging = false;
+            return;
+        };
+
+        // 最後までいったらフラグを落とす
+        if self.ram.message_state_ends[row_index] >= item_width {
+            if self.ram.message_row >= 2 {
+                self.ram.messaging = false;
+            } else {
+                self.ram.message_row += 1;
+            }
+        }
     }
 
     fn remove_text_cache(&mut self, menu_index: u32) {
         let window = &self.rom.windows[menu_index as usize];
         // テキスト
         let paint = TextPaint {
-            font_index: 0,
+            font_index: if menu_index == 2 { 1 } else { 0 },
             font_size: window.font_size,
-            font_weight: 500,
+            font_weight: 400,
             line_width: 4,
             color: [255, 255, 255, 255],
             line_color: [0, 0, 0, 128],
             enable: true,
         };
 
-        for i in 0..window.texts.len() {
-            self.text_renderer.remove_cache(&window.texts[i], &paint);
+        if menu_index == MESSAGE_WINDOW_ID {
+            self.remove_disp_texts_cache(&paint);
+        } else {
+            for i in 0..window.texts.len() {
+                self.item_renderer.remove_cache(&window.texts[i], &paint);
+            }
+        }
+    }
+
+    fn remove_disp_texts_cache(&mut self, paint: &TextPaint) {
+        for i in 0..self.ram.disp_texts.len() {
+            self.item_renderer
+                .remove_cache(&self.ram.disp_texts[i], paint);
         }
     }
 
@@ -1106,8 +1382,8 @@ impl State {
             }
 
             self.frame_renderer.render(&mut render_pass);
-            self.text_renderer
-                .render(&mut render_pass, Some(self.game_window.item_ranges()));
+            self.game_window
+                .render_item(&self.item_renderer, &mut render_pass);
         }
 
         self.queue.submit(iter::once(encoder.finish()));

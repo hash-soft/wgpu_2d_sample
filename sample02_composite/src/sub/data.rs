@@ -9,6 +9,7 @@ pub struct DataWindow {
 
 pub struct Rom {
     pub windows: Vec<DataWindow>,
+    pub texts: Vec<String>,
 }
 
 impl Rom {
@@ -38,10 +39,23 @@ impl Rom {
                         "ブレスア".to_string(),
                         "タスパオ".to_string(),
                         "ラトクス".to_string(),
+                        "じゅもん".to_string(),
                     ],
                     font_size: 36,
                     height: 40,
                 },
+                DataWindow {
+                    position: (120.0, 340.0),
+                    size: (720.0, 180.0),
+                    texts: Vec::new(),
+                    font_size: 36,
+                    height: 48,
+                },
+            ],
+            texts: vec![
+                "システムは　じゅもんを\n唱えようとした！！\nしかし　まだ　実装されていない！！"
+                    .to_string(),
+                "仕方ないので　あきらめた！！".to_string(),
             ],
         }
     }
@@ -52,11 +66,18 @@ pub enum Scene {
     Map,
     Menu,
 }
+
 pub struct Ram {
     scene: Scene,
     pub next_scene: Option<Scene>,
     pub start_menu_index: Option<u32>,
-    pub current_menu_index: u32,
+    pub messaging: bool,
+    pub message_index: u32,
+    pub message_row: u32,
+    pub message_state_ends: [f32; 3],
+    pub disp_texts: Vec<String>,
+    pub ref_text_index: u32,
+    pub next_message: bool,
 }
 
 impl Ram {
@@ -65,7 +86,13 @@ impl Ram {
             scene: Scene::Map,
             next_scene: None,
             start_menu_index: None,
-            current_menu_index: 0,
+            messaging: false,
+            message_index: 0,
+            message_row: 0,
+            message_state_ends: [0.0, 0.0, 0.0],
+            disp_texts: Vec::new(),
+            ref_text_index: 0,
+            next_message: false,
         }
     }
 
