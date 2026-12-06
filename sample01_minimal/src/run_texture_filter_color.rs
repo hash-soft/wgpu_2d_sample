@@ -17,8 +17,7 @@ use crate::{sub::key::InputState, sub::texture::Texture};
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct ColorSpriteInstance {
     pub base: SpriteInstance,
-    pub color_multiply: [f32; 4],
-    pub color_add: [f32; 4],
+    pub color_index: u32,
 }
 
 impl Deref for ColorSpriteInstance {
@@ -68,13 +67,8 @@ impl ColorSpriteInstance {
                 wgpu::VertexAttribute {
                     offset: 40,
                     shader_location: 6,
-                    format: wgpu::VertexFormat::Float32x4,
-                }, // color_multiply
-                wgpu::VertexAttribute {
-                    offset: 56,
-                    shader_location: 7,
-                    format: wgpu::VertexFormat::Float32x4,
-                }, // color_add
+                    format: wgpu::VertexFormat::Uint32,
+                }, // color_index
             ],
         }
     }
@@ -84,6 +78,44 @@ impl ColorSpriteInstance {
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct FilterUniforms {
     screen_size: [f32; 2],
+}
+
+const MAX_FILTERS: usize = 64; // こんなにも不要だけど
+
+#[repr(C)]
+#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct ColorFilter {
+    pub matrix: [[f32; 4]; 4], // 列優先 4x4 (64 bytes)
+    pub offset: [f32; 4],      // オフセット   (16 bytes)
+} // 合計 80 bytes（16の倍数）
+
+impl ColorFilter {
+    /// 何もしない（恒等変換）フィルタ
+    pub const IDENTITY: Self = Self {
+        // 列優先 (column-major) の 4x4 単位行列:
+        // [ 1, 0, 0, 0 ]   列0: [1, 0, 0, 0]
+        // [ 0, 1, 0, 0 ]   列1: [0, 1, 0, 0]
+        // [ 0, 0, 1, 0 ]   列2: [0, 0, 1, 0]
+        // [ 0, 0, 0, 1 ]   列3: [0, 0, 0, 1]
+        matrix: glam::Mat4::IDENTITY.to_cols_array_2d(),
+        offset: [0.0, 0.0, 0.0, 0.0],
+    };
+
+    pub const fn new() -> Self {
+        Self::IDENTITY
+    }
+}
+
+impl Default for ColorFilter {
+    fn default() -> Self {
+        Self::IDENTITY
+    }
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+pub struct FilterPaletteUniform {
+    pub filters: [ColorFilter; MAX_FILTERS],
 }
 
 pub struct State {
@@ -96,6 +128,8 @@ pub struct State {
     sampler_bind_group: wgpu::BindGroup,
     #[allow(dead_code)]
     uniform_buffer: wgpu::Buffer,
+    color_buffer: wgpu::Buffer,
+    color_pattern: FilterPaletteUniform,
     uniform_bind_group: wgpu::BindGroup,
     instance_buffer: wgpu::Buffer,
     sprites: Vec<ColorSpriteInstance>,
@@ -238,16 +272,28 @@ impl State {
 
         let uniform_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                entries: &[wgpu::BindGroupLayoutEntry {
-                    binding: 0,
-                    visibility: wgpu::ShaderStages::VERTEX,
-                    ty: wgpu::BindingType::Buffer {
-                        ty: wgpu::BufferBindingType::Uniform,
-                        has_dynamic_offset: false,
-                        min_binding_size: None,
+                entries: &[
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 0,
+                        visibility: wgpu::ShaderStages::VERTEX,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
                     },
-                    count: None,
-                }],
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 1,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Buffer {
+                            ty: wgpu::BufferBindingType::Uniform,
+                            has_dynamic_offset: false,
+                            min_binding_size: None,
+                        },
+                        count: None,
+                    },
+                ],
                 label: Some("uniform_bind_group_layout"),
             });
 
@@ -317,12 +363,30 @@ impl State {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         });
 
+        let mut color_pattern: FilterPaletteUniform = FilterPaletteUniform {
+            filters: [ColorFilter::default(); MAX_FILTERS],
+        };
+        let mat = &mut color_pattern.filters[0].matrix;
+        mat[1][1] = 0.2;
+        mat[2][2] = 0.2;
+        let color_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("Color Uniform Buffer"),
+            contents: bytemuck::cast_slice(&[color_pattern]),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+        });
+
         let uniform_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             layout: &uniform_bind_group_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: uniform_buffer.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: color_buffer.as_entire_binding(),
+                },
+            ],
             label: Some("uniform_bind_group"),
         });
 
@@ -342,8 +406,7 @@ impl State {
                 texture_index: 0,
                 opacity: 1.0,
             },
-            color_multiply: [1.0, 0.2, 0.2, 1.0],
-            color_add: [0.0, 0.0, 0.0, 0.0],
+            color_index: 0,
         }];
 
         let instance_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -361,6 +424,8 @@ impl State {
             texture_bind_group,
             sampler_bind_group,
             uniform_buffer,
+            color_buffer,
+            color_pattern,
             uniform_bind_group,
             instance_buffer,
             sprites,
@@ -383,9 +448,9 @@ impl State {
         // キーの上下でノイズの強さを変更する
         self.update_input();
         self.queue.write_buffer(
-            &self.instance_buffer,
+            &self.color_buffer,
             0,
-            bytemuck::cast_slice(&self.sprites),
+            bytemuck::cast_slice(&[self.color_pattern.filters[0]]),
         );
     }
 
@@ -396,12 +461,12 @@ impl State {
         let dy = dy as i32;
         if dx != 0 {
             self.red_add = (self.red_add + dx).clamp(0, 255);
-            self.sprites[0].color_add[0] = self.red_add as f32 / 255.0;
+            self.color_pattern.filters[0].offset[0] = self.red_add as f32 / 255.0;
         }
         if dy != 0 {
             // キーの下が + なので逆転する
             self.red_multipuly = (self.red_multipuly - dy).clamp(0, 255);
-            self.sprites[0].color_multiply[0] = self.red_multipuly as f32 / 255.0;
+            self.color_pattern.filters[0].matrix[0][0] = self.red_multipuly as f32 / 255.0;
         }
     }
 

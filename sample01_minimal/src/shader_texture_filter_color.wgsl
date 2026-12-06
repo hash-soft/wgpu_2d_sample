@@ -4,8 +4,16 @@ struct GlobalUniforms {
     screen_size: vec2<f32>,
 }
 
+struct ColorFilter {
+    matrix: mat4x4<f32>,
+    offset: vec4<f32>,
+}
+
 @group(0) @binding(0)
 var<uniform> global_uniforms: GlobalUniforms;
+// fragment用
+@group(0) @binding(1)
+var<uniform> palette: array<ColorFilter, 64>;
 
 struct SpriteInstanceInput {
     @location(0) display_position: vec2<f32>,
@@ -14,28 +22,32 @@ struct SpriteInstanceInput {
     @location(3) uv_size: vec2<f32>,
     @location(4) texture_index: u32,
     @location(5) opacity: f32,
-    @location(6) color_multiply: vec4<f32>,
-    @location(7) color_add: vec4<f32>,
+    @location(6) color_index: u32,
 }
 
 struct VertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) tex_coords: vec2<f32>,
-    @location(1) @interpolate(flat) texture_index: u32,
-    @location(2) @interpolate(flat) opacity: f32,
-    @location(3) @interpolate(flat) color_multiply: vec4<f32>,
-    @location(4) @interpolate(flat) color_add: vec4<f32>,
+    @interpolate(flat)
+    @location(1) texture_index: u32,
+    @interpolate(flat)
+    @location(2) opacity: f32,
+    @interpolate(flat)
+    @location(3) color_index: u32,
 }
 
 const VERTEX_POSITIONS = array<vec2<f32>, 4>(
-    vec2<f32>(0.0, 0.0),
-    vec2<f32>(0.0, 1.0),
-    vec2<f32>(1.0, 0.0),
-    vec2<f32>(1.0, 1.0)
-);
+        vec2<f32>(0.0, 0.0),
+        vec2<f32>(0.0, 1.0),
+        vec2<f32>(1.0, 0.0),
+        vec2<f32>(1.0, 1.0),
+    );
 
 @vertex
-fn vs_main(@builtin(vertex_index) in_vertex_index: u32, instance: SpriteInstanceInput) -> VertexOutput {
+fn vs_main(
+    @builtin(vertex_index) in_vertex_index: u32,
+    instance: SpriteInstanceInput,
+) -> VertexOutput {
     var out: VertexOutput;
 
     let local_uv = VERTEX_POSITIONS[in_vertex_index];
@@ -49,25 +61,31 @@ fn vs_main(@builtin(vertex_index) in_vertex_index: u32, instance: SpriteInstance
     out.clip_position = vec4<f32>(ndc_x, ndc_y, 0.0, 1.0);
     out.texture_index = instance.texture_index;
     out.opacity = instance.opacity;
-    out.color_multiply = instance.color_multiply;
-    out.color_add = instance.color_add;
+    out.color_index = instance.color_index;
 
     return out;
 }
 
-@group(1) @binding(0) var t_texture0: texture_2d<f32>;
-@group(2) @binding(0) var s_sampler: sampler;
+@group(1) @binding(0)
+var t_texture0: texture_2d<f32>;
+@group(2) @binding(0)
+var s_sampler: sampler;
 
 @fragment
 fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
     var tex_color: vec4<f32>;
 
     switch in.texture_index {
-        case 0: { tex_color = textureSample(t_texture0, s_sampler, in.tex_coords); }
-        default: { discard; break; }
+        case 0 { tex_color = textureSample(t_texture0, s_sampler, in.tex_coords); }
+        default {
+            discard;
+            break;
+        }
     }
 
     // カラーフィルター
-    tex_color = vec4<f32>(tex_color.rgb * in.color_multiply.rgb + in.color_add.rgb, tex_color.a * in.color_multiply.a + in.color_add.a);
+    let color = palette[in.color_index];
+    tex_color = color.matrix * tex_color + color.offset;
+
     return vec4<f32>(tex_color.rgb, tex_color.a * in.opacity);
 }

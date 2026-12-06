@@ -2026,6 +2026,7 @@ dependencies = [
  "bytemuck",
  "env_logger",
  "femtovg",
+ "glam",
  "glyphon",
  "image",
  "log",

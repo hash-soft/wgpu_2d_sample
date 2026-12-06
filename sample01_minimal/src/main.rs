@@ -73,6 +73,6 @@ fn main() -> anyhow::Result<()> {
         61 => run_texture_filter_color::run(),
         62 => run_texture_filter_blur_screen::run(),
         70 => run_sprite_tilemap::run(),
-        _ => run_polygon_color_effect::run(),
+        _ => run_texture_filter_color::run(),
     }
 }
