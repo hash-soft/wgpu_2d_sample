@@ -5,7 +5,7 @@ use crate::sub::{
     item_renderer::{ItemPipelineBatch, ItemRenderer, TextPaint},
 };
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq, Clone, Copy)]
 pub enum CursorType {
     #[default]
     None,
@@ -253,6 +253,14 @@ impl WindowManager {
         Some((region.item_width, region.item_height))
     }
 
+    pub fn window_cursor(&mut self, index: u32) -> Option<CursorType> {
+        if let Some(window) = self.windows.get(index as usize) {
+            Some(window.cursor)
+        } else {
+            None
+        }
+    }
+
     pub fn resize_screen(
         &mut self,
         text_renderer: &mut ItemRenderer,
@@ -269,6 +277,7 @@ impl WindowManager {
         position: (f32, f32),
         size: (f32, f32),
         active: bool,
+        frame_renderer: &FrameRenderer,
     ) -> Option<u32> {
         if self.windows.len() >= self.max as usize {
             return None;
@@ -282,8 +291,10 @@ impl WindowManager {
             ..Default::default()
         });
         // ここでrangeを作っておく
-        let start = self.items.len() as u32;
-        self.item_ranges.push(start..start);
+        let frame_end = frame_renderer.remain_frames_count() as u32;
+        self.frame_ranges.push(frame_end..frame_end);
+        let item_start = self.items.len() as u32;
+        self.item_ranges.push(item_start..item_start);
 
         Some(index)
     }
@@ -407,11 +418,6 @@ impl WindowManager {
         self.item_ranges.clear();
     }
 
-    pub fn begin_build_frame(&mut self, frame_renderer: &FrameRenderer) {
-        let end = frame_renderer.remain_frames_count() as u32;
-        self.frame_ranges.push(end..end);
-    }
-
     pub fn end_build_frame(&mut self, frame_renderer: &FrameRenderer) {
         if let Some(last) = self.frame_ranges.last_mut() {
             // rangeは追加しておく
@@ -451,10 +457,17 @@ impl WindowManager {
     }
 
     /// Noneの場合でも入れる
-    pub fn save_cursor_point(&mut self, cursor: CursorType) {
-        if let Some(window) = self.windows.last_mut() {
+    pub fn save_cursor_point(&mut self, index: u32, cursor: CursorType) {
+        if let Some(window) = self.windows.get_mut(index as usize) {
             window.cursor = cursor;
             window.cursor_index = self.items.len() as u32;
+        }
+    }
+
+    pub fn remove_last_cursor(&mut self) {
+        if let Some(window) = self.windows.last_mut() {
+            window.cursor = CursorType::None;
+            window.cursor_index = 0;
         }
     }
 
@@ -671,6 +684,21 @@ impl WindowManager {
         range.end = range.start + len;
         self.items.truncate(range.end as usize);
         self.item_regions.truncate(range.end as usize);
+        Some(range.len() as u32)
+    }
+
+    pub fn remove_item(&mut self, index: u32, pos: u32) -> Option<u32> {
+        let Some(range) = self.item_ranges.get_mut(index as usize) else {
+            return None;
+        };
+        // 位置が範囲外ならなにもしない
+        if !range.contains(&pos) {
+            return None;
+        }
+        // これ以降のrangeのstartとendを-1する必要がある
+        range.end = range.end - 1;
+        self.items.remove(pos as usize);
+        self.item_regions.remove(pos as usize);
         Some(range.len() as u32)
     }
 

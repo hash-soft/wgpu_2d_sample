@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 #[derive(Debug)]
 pub struct DataWindow {
     pub position: (f32, f32),
@@ -74,10 +76,13 @@ pub struct Ram {
     pub messaging: bool,
     pub message_index: u32,
     pub message_row: u32,
-    pub message_state_ends: [f32; 3],
+    pub message_state_ends: Vec<f32>,
     pub disp_texts: Vec<String>,
-    pub ref_text_index: u32,
-    pub next_message: bool,
+    pub next_texts: VecDeque<String>,
+    pub line_len: u32,
+    pub ref_text_index: Option<u32>,
+    pub scroll_count: u32,
+    pub scroll_height: u32,
 }
 
 impl Ram {
@@ -89,10 +94,13 @@ impl Ram {
             messaging: false,
             message_index: 0,
             message_row: 0,
-            message_state_ends: [0.0, 0.0, 0.0],
+            message_state_ends: Vec::new(),
             disp_texts: Vec::new(),
-            ref_text_index: 0,
-            next_message: false,
+            next_texts: VecDeque::new(),
+            line_len: 0,
+            ref_text_index: None,
+            scroll_count: 0,
+            scroll_height: 0,
         }
     }
 
