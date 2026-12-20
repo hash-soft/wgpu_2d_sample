@@ -175,6 +175,7 @@ impl State {
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("sample02_multipass"),
                 required_features: wgpu::Features::empty(),
+                default_queue: wgpu::QueueDescriptor::default(), // ラベルをつけるかつけないかだけ
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
                 required_limits: wgpu::Limits::default(),
                 memory_hints: Default::default(),
@@ -188,7 +189,7 @@ impl State {
             .formats
             .iter()
             .copied()
-            .find(|f| f.is_srgb())
+            .find(|f| f.has_srgb_suffix())
             .unwrap_or(surface_caps.formats[0]);
 
         let config = wgpu::SurfaceConfiguration {
@@ -218,6 +219,7 @@ impl State {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             label: Some("Offscreen Texture"),
             view_formats: &[],
+            texture_binding_view_dimension: None,
         };
         let offscreen_texture = device.create_texture(&offscreen_texture_desc);
         let offscreen_texture_view =

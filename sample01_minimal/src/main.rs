@@ -1,10 +1,10 @@
+/// todo: glyphon を使っているものはバージョンが追い付くまで一時的にコメントアウト
 use sample01_minimal::{
-    run_depth_buffer, run_font_femtovg, run_font_femtovg_off_screen, run_font_glyphon_custom,
-    run_font_glyphon_system, run_off_screen_render, run_polygon_color_effect, run_polygon_fade,
-    run_polygon_simple, run_sprite_tilemap, run_texture_bindless, run_texture_filter_blur_screen,
-    run_texture_filter_color, run_texture_filter_noise, run_texture_introduction,
-    run_texture_multi_2d_array, run_texture_multi_bind_group, run_texture_tiling,
-    run_texture_uniform, run_viewport, run_viewport_stretch, run_window,
+    run_font_femtovg, run_font_femtovg_off_screen, run_off_screen_render, run_polygon_color_effect,
+    run_polygon_fade, run_polygon_simple, run_sprite_tilemap, run_texture_bindless,
+    run_texture_filter_blur_screen, run_texture_filter_color, run_texture_filter_noise,
+    run_texture_introduction, run_texture_multi_2d_array, run_texture_multi_bind_group,
+    run_texture_tiling, run_texture_uniform, run_viewport, run_viewport_stretch,
 };
 
 fn main() -> anyhow::Result<()> {
@@ -65,12 +65,12 @@ fn main() -> anyhow::Result<()> {
         20 => run_viewport::run(),
         21 => run_viewport_stretch::run(),
         30 => run_off_screen_render::run(),
-        40 => run_font_glyphon_system::run(),
-        41 => run_font_glyphon_custom::run(),
+        //40 => run_font_glyphon_system::run(),
+        //41 => run_font_glyphon_custom::run(),
         42 => run_font_femtovg::run(),
         43 => run_font_femtovg_off_screen::run(),
-        50 => run_window::run(),
-        51 => run_depth_buffer::run(),
+        //50 => run_window::run(),
+        //51 => run_depth_buffer::run(),
         60 => run_texture_filter_noise::run(),
         61 => run_texture_filter_color::run(),
         62 => run_texture_filter_blur_screen::run(),

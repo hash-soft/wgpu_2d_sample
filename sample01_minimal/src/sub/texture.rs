@@ -84,6 +84,7 @@ impl Texture {
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             usage,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
 
@@ -124,6 +125,7 @@ impl Texture {
             format,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
 
         queue.write_texture(
@@ -187,6 +189,7 @@ impl Texture {
             format: wgpu::TextureFormat::Rgba8UnormSrgb,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
 
         // todo: 1回だけwrite_textureを呼び出す方法は後程
@@ -230,6 +233,7 @@ impl Texture {
             mip_level_count: Some(1),
             base_array_layer: 0,
             array_layer_count: Some(array_img.len() as u32), // imageの枚数
+            swizzle: wgpu::TextureComponentSwizzle::default(),
         });
 
         Ok(Self {
@@ -252,6 +256,7 @@ impl Texture {
             format: wgpu::TextureFormat::Depth32Float,
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let view = texture.create_view(&Default::default());
 

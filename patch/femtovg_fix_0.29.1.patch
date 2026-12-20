@@ -1,0 +1,106 @@
+diff --git a/vendor/femtovg-0.29.1/src/geometry.rs b/vendor/femtovg/src/geometry.rs
+index f677c94..3454fd8 100644
+--- a/vendor/femtovg-0.29.1/src/geometry.rs
++++ b/vendor/femtovg/src/geometry.rs
+@@ -345,6 +345,7 @@ impl Transform2D {
+     /// `epsilon` is the tolerance for the off-diagonal terms being zero and for
+     /// the two diagonal terms being equal. A pure translation reports a scale of
+     /// `1.0`.
++    #[allow(dead_code)]
+     pub(crate) fn as_uniform_scale_translation(&self, epsilon: f32) -> Option<(f32, f32, f32)> {
+         let &Self([a, b, c, d, tx, ty]) = self;
+         let is_uniform =
+diff --git a/vendor/femtovg-0.29.1/src/lib.rs b/vendor/femtovg/src/lib.rs
+index 16005a2..02a6c87 100644
+--- a/vendor/femtovg-0.29.1/src/lib.rs
++++ b/vendor/femtovg/src/lib.rs
+@@ -1563,7 +1563,7 @@ where
+             ));
+             self.verts.push(Vertex::new(
+                 path_cache.bounds.minx - fringe_width,
+-                path_cache.bounds.miny,
++                path_cache.bounds.miny - fringe_width,
+                 0.5,
+                 1.0,
+             ));
+@@ -2303,6 +2303,7 @@ where
+         let text_context = text_context.borrow();
+ 
+         // How this glyph run is rasterized for the current canvas transform.
++        /*
+         #[derive(Clone, Copy)]
+         enum Rasterization {
+             Path,
+@@ -2349,6 +2350,9 @@ where
+             Rasterization::ScaledAtlas { scale, .. } => scale,
+             _ => 1.0,
+         };
++        */
++        let need_direct_rendering = true;
++        let effective_scale = 1.0;
+         let effective_font_size = paint.text.font_size * effective_scale;
+ 
+         // Everything measured in user text space crosses into the rasterizer's
+@@ -2537,6 +2541,7 @@ where
+         // only draw_glyph_commands (which applies the canvas transform) needs the
+         // swap — and since it is infallible, the transform is always restored even
+         // though the fallible rendering above used `?`.
++        /*
+         match rasterization {
+             Rasterization::ScaledAtlas {
+                 scale,
+@@ -2557,6 +2562,7 @@ where
+             }
+             _ => self.draw_glyph_commands(draw_commands, paint),
+         }
++        */
+ 
+         Ok(())
+     }
+@@ -2981,9 +2987,11 @@ fn failed_image_reallocation_preserves_the_existing_image() {
+         .unwrap();
+     canvas.renderer.fail_image_allocations = true;
+ 
+-    assert!(canvas
+-        .realloc_image(image, 64, 48, PixelFormat::Rgba8, ImageFlags::empty())
+-        .is_err());
++    assert!(
++        canvas
++            .realloc_image(image, 64, 48, PixelFormat::Rgba8, ImageFlags::empty())
++            .is_err()
++    );
+     let info = canvas.image_info(image).unwrap();
+     assert_eq!((info.width(), info.height()), (32, 24));
+     assert_eq!(canvas.renderer.image_deletion_count, 0);
+@@ -5512,8 +5520,8 @@ fn png_glyphs_too_large_for_the_atlas_are_drawn_at_the_font_size() {
+ #[test]
+ fn png_glyphs_are_shrunk_from_their_largest_strike() {
+     use crate::paint::GlyphTexture;
+-    use crate::text::test_fonts::two_strike_png_glyph_font;
+     use crate::text::TEXTURE_SIZE;
++    use crate::text::test_fonts::two_strike_png_glyph_font;
+ 
+     let renderer = RecordingRenderer::default();
+     let recorded_commands = renderer.last_commands.clone();
+@@ -5595,8 +5603,8 @@ fn stroked_png_glyphs_that_do_not_decode_are_skipped() {
+ #[test]
+ fn png_glyphs_that_do_not_decode_are_not_shrunk() {
+     use crate::paint::GlyphTexture;
+-    use crate::text::test_fonts::outline_glyph_with_broken_png_font;
+     use crate::text::TEXTURE_SIZE;
++    use crate::text::test_fonts::outline_glyph_with_broken_png_font;
+ 
+     let renderer = RecordingRenderer::default();
+     let recorded_commands = renderer.last_commands.clone();
+diff --git a/vendor/femtovg-0.29.1/src/renderer/wgpu.rs b/vendor/femtovg/src/renderer/wgpu.rs
+index c42a330..a5f7cfb 100644
+--- a/vendor/femtovg-0.29.1/src/renderer/wgpu.rs
++++ b/vendor/femtovg/src/renderer/wgpu.rs
+@@ -372,6 +372,7 @@ pub struct Image {
+     owned: bool,
+     /// `WGPURenderer::flush_count` when the image was made: an image made
+     /// since the last flush is drawn by no frame yet.
++    #[allow(dead_code)]
+     flushes_at_alloc: u64,
+ }
+ 

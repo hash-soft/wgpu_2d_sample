@@ -57,6 +57,7 @@ impl State {
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("sample01"),                    // デバイス特定のためつけておく
                 required_features: wgpu::Features::empty(), // 拡張機能不要なのでempty
+                default_queue: wgpu::QueueDescriptor::default(), // ラベルをつけるかつけないかだけ
                 experimental_features: wgpu::ExperimentalFeatures::disabled(), // 実験的機能は不要
                 required_limits: wgpu::Limits::default(),   // 限界値は標準の制限値
                 memory_hints: Default::default(),           // メモリ割り当て方法は標準
@@ -72,7 +73,7 @@ impl State {
             .formats
             .iter()
             .copied()
-            .find(|f| f.is_srgb())
+            .find(|f| f.has_srgb_suffix())
             .unwrap_or(surface_caps.formats[0]);
         // サーフェス情報
         let config = wgpu::SurfaceConfiguration {

@@ -123,6 +123,7 @@ impl State {
             .request_device(&wgpu::DeviceDescriptor {
                 label: Some("tilemap_shader"),
                 required_features: wgpu::Features::empty(),
+                default_queue: wgpu::QueueDescriptor::default(), // ラベルをつけるかつけないかだけ
                 experimental_features: wgpu::ExperimentalFeatures::disabled(),
                 required_limits: wgpu::Limits {
                     max_sampled_textures_per_shader_stage: max_sampled_textures,
@@ -139,7 +140,7 @@ impl State {
             .formats
             .iter()
             .copied()
-            .find(|f| f.is_srgb())
+            .find(|f| f.has_srgb_suffix())
             .unwrap_or(surface_caps.formats[0]);
         let config = wgpu::SurfaceConfiguration {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT,

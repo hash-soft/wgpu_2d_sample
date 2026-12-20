@@ -117,6 +117,7 @@ impl State {
                 },
                 memory_hints: Default::default(), // メモリ割り当て方法は標準
                 trace: wgpu::Trace::Off,          // 通常はOff
+                ..Default::default()
             })
             .await
             .unwrap();
@@ -128,7 +129,7 @@ impl State {
             .formats
             .iter()
             .copied()
-            .find(|f| f.is_srgb())
+            .find(|f| f.has_srgb_suffix())
             .unwrap_or(surface_caps.formats[0]);
         // サーフェス情報
         let config = wgpu::SurfaceConfiguration {

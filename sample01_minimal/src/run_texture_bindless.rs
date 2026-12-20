@@ -85,6 +85,7 @@ impl State {
                 required_features: wgpu::Features::TEXTURE_BINDING_ARRAY
                     | wgpu::Features::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING,
                 experimental_features: wgpu::ExperimentalFeatures::disabled(), // 実験的機能は不要
+                default_queue: wgpu::QueueDescriptor::default(), // ラベルをつけるかつけないかだけ
                 required_limits: wgpu::Limits {
                     // バインド要素数だけ指定
                     max_binding_array_elements_per_shader_stage: max_binding_array_elements,
@@ -103,7 +104,7 @@ impl State {
             .formats
             .iter()
             .copied()
-            .find(|f| f.is_srgb())
+            .find(|f| f.has_srgb_suffix())
             .unwrap_or(surface_caps.formats[0]);
         // サーフェス情報
         let config = wgpu::SurfaceConfiguration {
