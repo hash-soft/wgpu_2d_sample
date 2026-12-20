@@ -106,7 +106,6 @@ impl Shelf {
 
     /// 空きスロットを追加するか統合する
     /// 左右両方調べて統合できなければ空きを追加する
-    /// todo: x座標で判断しているからソートしてなくてもいい気がするな
     fn insert_or_marge_free_slot(&mut self, slot: FreeSlot) {
         // 左を統合
         // 空きを更新したら削除して統合したものを返す、しなかったらもともとの空きを返す
@@ -143,7 +142,7 @@ pub struct ShelfAtlas {
 impl ShelfAtlas {
     pub fn new(y: u16, width: u16, height: u16) -> Self {
         Self {
-            y: y,
+            y,
             width,
             height,
             shelves: vec![],
@@ -175,6 +174,10 @@ impl ShelfAtlas {
         None
     }
 
+    pub fn end_y(&self) -> u16 {
+        self.shelves.last().map_or(0, |s| s.y + s.height)
+    }
+
     pub fn allocate(&mut self, width: u16, height: u16) -> Option<AtlasHandle> {
         if width > self.width || height > self.height {
             return None;
@@ -183,17 +186,19 @@ impl ShelfAtlas {
         let mut suggest: Option<usize> = None;
         let mut suggest_height = 0;
         for (i, shelf) in &mut self.shelves.iter_mut().enumerate() {
-            if shelf.can_fit_width(width) {
-                // shelfの高さが半分を超えていたら確定
-                if height > shelf.height / 2 {
-                    found = Some(i);
-                    break;
-                }
-                // 今までより高いshelfがあれば候補を更新
-                if shelf.height > suggest_height {
-                    suggest = Some(i);
-                    suggest_height = shelf.height;
-                }
+            // shelfに収まるかの確認
+            if !shelf.can_fit_width(width) || height > shelf.height {
+                continue;
+            }
+            // 半分を超えていたら確定
+            if height > shelf.height / 2 {
+                found = Some(i);
+                break;
+            }
+            // 今までより低いshelfがあれば候補を更新
+            if suggest.is_none() || shelf.height < suggest_height {
+                suggest = Some(i);
+                suggest_height = shelf.height;
             }
         }
 
@@ -206,12 +211,12 @@ impl ShelfAtlas {
         for (i, shelf) in &mut self.shelves.iter_mut().enumerate() {
             let next_y = shelf.y;
             let empty_height = next_y.saturating_sub(current_y);
-            current_y = next_y + shelf.height;
             if empty_height >= height {
                 self.shelves
                     .insert(i, Shelf::new(current_y, height, self.width));
                 return self.shelves[i].allocate(width, height);
             }
+            current_y = next_y + shelf.height;
         }
         // 最後の下の部分を確認
         let last_empty_height = self.height.saturating_sub(current_y);

@@ -91,20 +91,22 @@ pub(crate) struct Glyph {
     atlas_handle: AtlasHandle,
     item_width: f32,
     item_height: f32,
-    ref_count: u32,
+    ref_count: u32, // システムキャッシュでは使用しない
     atlas_index: u32,
     uv_offset: [f32; 2],
     uv_size: [f32; 2],
 }
 
 impl Glyph {
-    // pub fn atlas_x(&self) -> u16 {
-    //     self.atlas_handle.x()
-    // }
+    #[allow(unused)]
+    pub fn atlas_x(&self) -> u16 {
+        self.atlas_handle.x()
+    }
 
-    // pub fn atlas_y(&self) -> u16 {
-    //     self.atlas_handle.y()
-    // }
+    #[allow(unused)]
+    pub fn atlas_y(&self) -> u16 {
+        self.atlas_handle.y()
+    }
 
     pub fn atlas_width(&self) -> u16 {
         self.atlas_handle.width()
@@ -159,23 +161,118 @@ impl Default for Atlas {
 }
 
 impl Atlas {
+    pub fn new() -> Self {
+        Atlas::default()
+    }
+
+    pub fn is_same_scale(&self, x: f32, y: f32) -> bool {
+        self.scale.0 == x && self.scale.1 == y
+    }
+
+    pub fn is_empty_shelf(&self) -> bool {
+        self.shelf_atlases.is_empty()
+    }
+
     pub fn set_scale(&mut self, scale_x: f32, scale_y: f32) {
         self.scale = (scale_x, scale_y);
     }
 
-    pub fn reset(&mut self, texture_dimension: u32) {
+    pub fn using_height(&self) -> u16 {
+        self.shelf_atlases.last().map_or(0, |s| s.end_y())
+    }
+
+    pub fn reset(&mut self, texture_dimension: u32, prev_atlas: Option<&Self>) {
         let texture_dimension = texture_dimension as f32;
         let logical_texture_width = (texture_dimension / self.scale.0).floor();
         let logical_texture_height = (texture_dimension / self.scale.1).floor();
         self.shelf_atlases.clear();
+        let y = if let Some(atlas) = prev_atlas {
+            atlas.using_height()
+        } else {
+            0
+        };
         self.shelf_atlases.push(ShelfAtlas::new(
-            0,
+            y,
             logical_texture_width as u16,
             logical_texture_height as u16,
         ));
+        self.current_index = 0;
     }
 
-    pub fn draw_canvas(
+    pub fn draw_line_canvas(
+        &mut self,
+        canvas: &mut Canvas<renderer::WGPURenderer>,
+        texture_dimension: u32,
+        start: (u16, u16),
+        end: (u16, u16),
+        paint: &TextPaint,
+    ) -> Option<Glyph> {
+        // 描画対象のアトラスが用意されていない場合は終了
+        if self.current_index >= self.shelf_atlases.len() {
+            return None;
+        }
+
+        let line_width = paint.line_width as f32;
+
+        let item_width = start.0.max(end.0) as f32;
+        let item_height = start.1.max(end.1) as f32;
+        let width = item_width + line_width;
+        let height = item_height + line_width;
+
+        let Some(handle) =
+            self.shelf_atlases[self.current_index].allocate(width as u16, height as u16)
+        else {
+            return None;
+        };
+
+        let pad = line_width / 2.0;
+        let texture_dimension = texture_dimension as f32;
+
+        let new_x = handle.x() as f32;
+        let new_y = handle.y() as f32;
+        let new_width = handle.width() as f32;
+        let new_height = handle.height() as f32;
+
+        let x = new_x + pad;
+        let y = new_y + pad;
+
+        let line_paint = Paint::color(Color::rgba(
+            paint.color[0],
+            paint.color[1],
+            paint.color[2],
+            paint.color[3],
+        ))
+        .with_line_width(line_width);
+
+        let mut line_path = femtovg::Path::new();
+        line_path.move_to(x + start.0 as f32, y + start.1 as f32);
+        line_path.line_to(x + end.0 as f32, y + end.1 as f32);
+        canvas.stroke_path(&line_path, &line_paint);
+
+        let tex_actual_x = new_x * self.scale.0;
+        let tex_actual_y = new_y * self.scale.1;
+        let tex_actual_w = new_width * self.scale.0;
+        let tex_actual_h = new_height * self.scale.1;
+        let uv_offset = [
+            tex_actual_x / texture_dimension,
+            tex_actual_y / texture_dimension,
+        ];
+        let uv_size = [
+            tex_actual_w / texture_dimension,
+            tex_actual_h / texture_dimension,
+        ];
+        Some(Glyph {
+            atlas_handle: handle,
+            item_width,
+            item_height,
+            ref_count: 1,                           // 作成時は1
+            atlas_index: self.current_index as u32, // 参照atlas_shelfのインデックスになる
+            uv_offset,
+            uv_size,
+        })
+    }
+
+    pub fn draw_text_canvas(
         &mut self,
         canvas: &mut Canvas<renderer::WGPURenderer>,
         texture_dimension: u32,
@@ -201,8 +298,6 @@ impl Atlas {
         .with_text_baseline(femtovg::Baseline::Top)
         .with_text_align(femtovg::Align::Left);
         // todo: top -> 文字によって縦幅が違うから調整が必要かもしれない
-        // left -> 転送位置で調整すればいいからLeftだけでいいが左の位置は切り上げ前のものを使う必要がある
-        // それぞれglyphに持たせておくか
 
         let pad = line_width / 2.0;
         let texture_dimension = texture_dimension as f32;
@@ -313,7 +408,6 @@ impl ItemPipelineBatch {
 pub struct ItemRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
-    //render_pipeline: wgpu::RenderPipeline, // 転送用パイプライン
     texture_dimension: u32,
     canvas: Canvas<renderer::WGPURenderer>, // femtovg
     uniform_bind_group: wgpu::BindGroup,
@@ -325,8 +419,12 @@ pub struct ItemRenderer {
     sampler_bind_group: wgpu::BindGroup,
     sampler_bind_group_layout: wgpu::BindGroupLayout,
     font_ids: Vec<FontId>,
-    cache: AHashMap<CacheKey, Glyph>,
-    atlas: Atlas,
+    system_cache: Vec<Glyph>,
+    system_atlas: Atlas,
+    // draw_textで追加、remove_cacheで削除
+    // 残らないようにするには対で呼ぶ必要がある
+    dynamic_cache: AHashMap<CacheKey, Glyph>,
+    dynamic_atlas: Atlas,
 }
 
 impl ItemRenderer {
@@ -374,7 +472,6 @@ impl ItemRenderer {
         Self {
             device: device.clone(),
             queue: queue.clone(),
-            //render_pipeline,
             texture_dimension,
             canvas,
             uniform_bind_group,
@@ -385,8 +482,10 @@ impl ItemRenderer {
             sampler_bind_group,
             sampler_bind_group_layout,
             font_ids: Vec::new(),
-            cache: AHashMap::new(),
-            atlas: Atlas::default(),
+            system_cache: Vec::new(),
+            system_atlas: Atlas::new(),
+            dynamic_cache: AHashMap::new(),
+            dynamic_atlas: Atlas::new(),
         }
     }
 
@@ -420,6 +519,7 @@ impl ItemRenderer {
         &self.queue
     }
 
+    #[allow(dead_code)]
     pub fn texture_dimension(&self) -> u32 {
         self.texture_dimension
     }
@@ -453,27 +553,94 @@ impl ItemRenderer {
         render_pass.draw(0..4, range);
     }
 
-    /// todo: 論理サイズから0.25倍単位などにする
-    /// 1理サイズを下回るスケールにはしない 1.0 + 0.25 * x
-    pub fn resize(&mut self, width: u32, height: u32, logical_size: (f32, f32)) {
-        // 初期論理サイズに対するスケール倍率を計算
-        let scale_x = width as f32 / logical_size.0;
-        let scale_y = height as f32 / logical_size.1;
-
-        self.canvas.reset_transform(); // 累積を防ぐためスケールをリセット
-        self.canvas.scale(scale_x, scale_y); // 全体をスケーリング
-
+    /// 1サイズを下回るスケールにはしない 1.0 + 0.5 * x
+    pub fn change_scale(&mut self, width: u32, height: u32, logical_size: (f32, f32)) -> bool {
         // flush_to_targetに合わせたサイズ
         self.canvas
             .set_size(self.texture_dimension, self.texture_dimension, 1.0);
 
-        self.atlas.set_scale(scale_x, scale_y);
-        self.atlas.reset(self.texture_dimension);
+        // 初期論理サイズに対するスケール倍率を計算
+        let scale_x = Self::calc_scale(width as f32 / logical_size.0);
+        let scale_y = Self::calc_scale(height as f32 / logical_size.1);
+
+        // スケールが同じかつすでにShelfが作成済みなら変更しない
+        if self.system_atlas.is_same_scale(scale_x, scale_y) && !self.system_atlas.is_empty_shelf()
+        {
+            return false;
+        }
+
+        self.canvas.reset_transform(); // 累積を防ぐためスケールをリセット
+        self.canvas.scale(scale_x, scale_y); // 全体をスケーリング
+
+        self.system_atlas.set_scale(scale_x, scale_y);
+        self.dynamic_atlas.set_scale(scale_x, scale_y);
+
+        true
     }
 
-    pub fn clear(&mut self) {
-        self.cache.clear();
-        self.atlas.reset(self.texture_dimension);
+    /// 0.5単位にする
+    fn calc_scale(scale: f32) -> f32 {
+        // 標準以下なら等倍
+        ((scale * 2.0).ceil() / 2.0).max(1.0)
+    }
+
+    pub fn reset_system_atlas(&mut self) {
+        self.system_atlas.reset(self.texture_dimension, None);
+        self.system_cache.clear();
+    }
+
+    pub fn reset_dynamic_atlas(&mut self) {
+        self.dynamic_atlas
+            .reset(self.texture_dimension, Some(&self.system_atlas));
+        self.dynamic_cache.clear();
+    }
+
+    pub fn build_system_text(&mut self, text: &str, paint: &TextPaint) -> Option<&Glyph> {
+        // 空文字の場合、描画不可
+        if text.is_empty() {
+            return None;
+        }
+        // drawを行っていく
+        let glyph = self.system_atlas.draw_text_canvas(
+            &mut self.canvas,
+            self.texture_dimension,
+            self.font_ids[paint.font_index as usize],
+            text,
+            paint,
+        );
+
+        let Some(glyph) = glyph else {
+            return None;
+        };
+
+        self.system_cache.push(glyph);
+        self.system_cache.last()
+    }
+
+    pub fn build_system_line(
+        &mut self,
+        start: (u16, u16),
+        end: (u16, u16),
+        paint: &TextPaint,
+    ) -> Option<&Glyph> {
+        let glyph = self.system_atlas.draw_line_canvas(
+            &mut self.canvas,
+            self.texture_dimension,
+            start,
+            end,
+            paint,
+        );
+
+        let Some(glyph) = glyph else {
+            return None;
+        };
+
+        self.system_cache.push(glyph);
+        self.system_cache.last()
+    }
+
+    pub fn get_system_item(&self, index: u32) -> Option<&Glyph> {
+        self.system_cache.get(index as usize)
     }
 
     pub fn draw_text(&mut self, text: &str, paint: &TextPaint) -> Option<&Glyph> {
@@ -493,7 +660,7 @@ impl ItemRenderer {
             line_color: paint.line_color,
         };
 
-        let glyph = match self.cache.entry(key) {
+        let glyph = match self.dynamic_cache.entry(key) {
             std::collections::hash_map::Entry::Occupied(entry) => {
                 let entry = entry.into_mut();
                 entry.ref_count += 1;
@@ -501,7 +668,7 @@ impl ItemRenderer {
             }
             std::collections::hash_map::Entry::Vacant(entry) => {
                 // ヒットしなかった場合、drawを行う
-                let glyph = self.atlas.draw_canvas(
+                let glyph = self.dynamic_atlas.draw_text_canvas(
                     &mut self.canvas,
                     self.texture_dimension,
                     self.font_ids[paint.font_index as usize],
@@ -534,21 +701,21 @@ impl ItemRenderer {
         };
 
         // todo: entry と get and remove どちらにするか
-        if let Some(glyph) = self.cache.get_mut(&key) {
+        if let Some(glyph) = self.dynamic_cache.get_mut(&key) {
             if glyph.ref_count > 1 {
                 glyph.ref_count -= 1;
                 return;
             }
         }
 
-        if let Some(glyph) = self.cache.remove(&key) {
-            self.atlas.clear_canvas(&mut self.canvas, &glyph);
+        if let Some(glyph) = self.dynamic_cache.remove(&key) {
+            self.dynamic_atlas.clear_canvas(&mut self.canvas, &glyph);
         }
     }
 
     #[allow(dead_code)]
     pub fn print_cache(&self) {
-        for key in self.cache.keys() {
+        for key in self.dynamic_cache.keys() {
             println!("key = {:?}", key);
         }
     }

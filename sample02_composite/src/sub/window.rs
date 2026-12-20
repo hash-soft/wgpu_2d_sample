@@ -261,16 +261,6 @@ impl WindowManager {
         }
     }
 
-    pub fn resize_screen(
-        &mut self,
-        text_renderer: &mut ItemRenderer,
-        width: u32,
-        height: u32,
-        logical_size: (f32, f32),
-    ) {
-        text_renderer.resize(width, height, logical_size);
-    }
-
     pub fn create_window(
         &mut self,
         item_id: u32,
@@ -299,7 +289,7 @@ impl WindowManager {
         Some(index)
     }
 
-    /// サイズ変更でitemを消すので範囲を復帰させる
+    /// サイズ変更でitemを消すので範囲を作り直すためのもの
     pub fn repaire_window(&mut self) {
         let start = self.items.len() as u32;
         self.item_ranges.push(start..start);
@@ -411,8 +401,7 @@ impl WindowManager {
         if count < 20 { 1.0 } else { 0.0 }
     }
 
-    pub fn clear_item(&mut self, item_renderer: &mut ItemRenderer) {
-        item_renderer.clear();
+    pub fn clear_item(&mut self) {
         self.items.clear();
         self.item_regions.clear();
         self.item_ranges.clear();
@@ -552,6 +541,84 @@ impl WindowManager {
         self.item_regions.push(region);
     }
 
+    /// glyphを取得するところ以外はdrawと同じなので共通化したい
+    pub fn build_system_item(
+        &mut self,
+        item_renderer: &mut ItemRenderer,
+        index: u32,
+        x: f32,
+        y: f32,
+        item_idex: u32,
+        paint: &TextPaint,
+        bounds: Option<&ItemBounds>,
+    ) {
+        let Some(window) = self.windows.get(index as usize) else {
+            return;
+        };
+        if self.is_item_limit() {
+            return;
+        }
+
+        let glyph = item_renderer.get_system_item(item_idex);
+        let Some(glyph) = glyph else {
+            return;
+        };
+
+        let (left, top) = window.to_inner_position((x, y));
+        let z = (index + 1) as f32 * 2.0 / 256.0;
+        let pad = paint.line_width as f32 / 2.0;
+        let pos_x = left - pad;
+        let pos_y = top - pad;
+
+        let width = glyph.atlas_width() as f32;
+        let height = glyph.atlas_height() as f32;
+        // 元の表示矩形（スクリーン座標）
+        let size_w = width;
+        let size_h = height;
+        let uv_offset = glyph.uv_offset();
+        let uv_size = glyph.uv_size();
+
+        let mut instance = ItemInstance {
+            position: [pos_x, pos_y],
+            size: [size_w, size_h],
+            uv_offset,
+            uv_size,
+            texture_index: glyph.atlas_index() + 1,
+            opacity: 1.0,
+            z,
+            color_multiply: if paint.enable {
+                [1.0, 1.0, 1.0, 1.0]
+            } else {
+                [0.5, 0.5, 0.5, 1.0]
+            },
+            color_add: [0.0, 0.0, 0.0, 0.0],
+        };
+
+        let region = ItemTextureRegion {
+            width: glyph.atlas_width(),
+            height: glyph.atlas_height(),
+            item_width: glyph.item_width(),
+            item_height: glyph.item_height(),
+            uv_offset: glyph.uv_offset(),
+            uv_size: glyph.uv_size(),
+        };
+
+        if let Some(b) = bounds {
+            let screen_bounds = b.to_inner(window);
+            Self::clipping_item(
+                &mut instance,
+                left,
+                top,
+                paint.line_width,
+                &region,
+                &screen_bounds,
+            );
+        };
+
+        self.items.push(instance);
+        self.item_regions.push(region);
+    }
+
     pub fn build_text(
         &mut self,
         text_renderer: &mut ItemRenderer,
@@ -649,6 +716,9 @@ impl WindowManager {
         self.item_regions.push(region);
     }
 
+    /// instanceを動かしているだけで item_renderer に関与はしない
+    /// item_regions に座標を保持しているから可能
+    /// 別の表示に変える場合は rebuild 的なことをする必要がある
     pub fn build_clipping_text(
         &mut self,
         index: u32,

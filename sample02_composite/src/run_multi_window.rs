@@ -2,9 +2,8 @@
 /// ウィンドウフレーム
 /// - * 完了のはず
 /// todo ウィンドウ項目
-/// - メッセージ表示（ItemBounds left top right bottom）
 /// - カラーエフェクト
-/// - システムキャッシュ
+/// - システムキャッシュ -> next
 /// - キャッシュテクスチャまたがり
 /// todo メニュー
 /// - 複数ウィンドウ管理
@@ -32,7 +31,7 @@ use crate::{
         map_data::MapData,
         texture::Texture,
         tile::{TileDrawGroup, TileInstance},
-        utils::{DeviceParams, get_monitor_max_resolution, max_texture_dimension_2d},
+        utils::{self, DeviceParams, get_monitor_max_resolution, max_texture_dimension_2d},
         window::{CursorType, IconPaint, ItemBounds, WindowManager},
     },
 };
@@ -512,9 +511,6 @@ impl State {
         let game_window = sub::window::WindowManager::new(&device, &item_renderer);
         let depth_texture = Texture::create_depth_texture(&device, size.width, size.height);
 
-        // サイズガードを追加した場合は有効にしないと最初のサイズ設定がスキップされる
-        //text_renderer.resize(size.width, size.height, device_params.target_logical_size);
-
         Ok(Self {
             device_params,
             surface,
@@ -550,6 +546,7 @@ impl State {
 
     pub fn setup(&mut self) {
         self.update_tile_data();
+        self.resize_window(960, 540);
     }
 
     /// 作成時にconfigと同じサイズで２回くるのでそのときはconfigureだけを行うようにしたい
@@ -581,17 +578,49 @@ impl State {
             self.surface.configure(&self.device, &self.config);
 
             self.depth_texture = Texture::create_depth_texture(&self.device, width, height);
-            self.game_window.resize_screen(
-                &mut self.item_renderer,
-                width,
-                height,
-                self.device_params.target_logical_size,
-            );
-            // フレームを設定しなおす必要はないのでテキストだけ
-            self.game_window.clear_item(&mut self.item_renderer);
-            self.item_renderer.submit(true); // todo キャンバスクリアの一時しのぎ
-            self.draw_all_text();
+            self.resize_window(width, height);
         }
+    }
+
+    fn resize_window(&mut self, width: u32, height: u32) {
+        //item_renderer.resize(width, height, logical_size)
+        let change =
+            self.item_renderer
+                .change_scale(width, height, self.device_params.target_logical_size);
+        if !change {
+            return;
+        }
+
+        // フレームを設定しなおす必要はないのでテキストだけ
+        self.game_window.clear_item();
+        self.item_renderer.submit(true); // todo キャンバスクリアの一時しのぎ
+        self.item_renderer.reset_system_atlas();
+        self.build_system_cache();
+        self.item_renderer.reset_dynamic_atlas();
+        self.draw_all_text();
+    }
+
+    fn build_system_cache(&mut self) {
+        for item in self.rom.system_items.iter() {
+            let mut paint = TextPaint {
+                font_index: 0,
+                font_size: item.size,
+                font_weight: 400,
+                line_width: 4,
+                color: [255, 255, 255, 255],
+                line_color: [0, 0, 0, 128],
+                enable: true,
+            };
+            if item.size == 0 {
+                paint.line_width = 2;
+                self.item_renderer
+                    .build_system_line((0, 0), (180, 0), &paint);
+            } else {
+                self.item_renderer.build_system_text(&item.text, &paint);
+            }
+        }
+        // 最後にsubmit必要
+        self.item_renderer.submit(false);
     }
 
     fn draw_all_text(&mut self) {
@@ -610,79 +639,17 @@ impl State {
             .write_item_buffer(&self.item_renderer, 0..self.game_window.items().len());
     }
 
-    pub fn save_offscreen_png(&self, path: &std::path::Path) -> anyhow::Result<()> {
-        let width: u32 = self.item_renderer.texture_dimension();
-        let height: u32 = self.item_renderer.texture_dimension();
-        let row_bytes = width * 4; // RGBA8
-        let alignment = wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-        let padded_bytes_per_row = row_bytes.div_ceil(alignment) * alignment;
-
-        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("offscreen readback buffer"),
-            size: u64::from(padded_bytes_per_row) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-
-        let mut encoder = self
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("offscreen readback encoder"),
-            });
-        encoder.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: &self.item_renderer.textures()[0].texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(padded_bytes_per_row),
-                    rows_per_image: Some(height),
-                },
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
-        self.queue.submit(std::iter::once(encoder.finish()));
-
-        let (tx, rx) = std::sync::mpsc::channel();
-        buffer
-            .slice(..)
-            .map_async(wgpu::MapMode::Read, move |result| {
-                tx.send(result).expect("map callback receiver dropped");
-            });
-        self.device.poll(wgpu::PollType::wait_indefinitely())?;
-        rx.recv()??;
-
-        let mapped = buffer.slice(..).get_mapped_range()?;
-        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
-        for row in mapped
-            .chunks_exact(padded_bytes_per_row as usize)
-            .take(height as usize)
-        {
-            pixels.extend_from_slice(&row[..row_bytes as usize]);
-        }
-        drop(mapped);
-        buffer.unmap();
-
-        image::save_buffer(path, &pixels, width, height, image::ColorType::Rgba8)?;
-
-        Ok(())
-    }
-
     fn handle_key(&mut self, event_loop: &ActiveEventLoop, key: KeyCode, pressed: bool) {
         match (key, pressed) {
             (KeyCode::Escape, true) => event_loop.exit(),
             (KeyCode::F2, true) => {
-                self.save_offscreen_png(&std::path::Path::new("femtovg_offscreen.png"))
-                    .unwrap();
+                utils::save_texture_png(
+                    &self.device,
+                    &self.queue,
+                    &self.item_renderer.textures()[0].texture,
+                    &std::path::Path::new("item_texture.png"),
+                )
+                .unwrap();
             }
             (KeyCode::F11, true) => {
                 let fs = match self.window.fullscreen() {
@@ -1222,6 +1189,28 @@ impl State {
         // todo: 使ったテクスチャの数分実行する必要がある
         // 外でループして切り替わりタイミングでsubmit、その後続きからできるようにしたほうがいいな
         self.item_renderer.submit(false);
+
+        // システムキャッシュ
+        if menu_index == 1 {
+            self.game_window.build_system_item(
+                &mut self.item_renderer,
+                index,
+                150.0,
+                0.0,
+                0,
+                &paint,
+                None,
+            );
+            self.game_window.build_system_item(
+                &mut self.item_renderer,
+                index,
+                10.0,
+                height * 7.0 + 10.0,
+                10,
+                &paint,
+                None,
+            );
+        }
 
         // カーソルの参照位置保存
         self.game_window

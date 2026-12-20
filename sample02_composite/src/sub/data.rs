@@ -9,8 +9,14 @@ pub struct DataWindow {
     pub height: u16,
 }
 
+pub struct SystemItem {
+    pub text: String,
+    pub size: u16,
+}
+
 pub struct Rom {
     pub windows: Vec<DataWindow>,
+    pub system_items: Vec<SystemItem>,
     pub texts: Vec<String>,
 }
 
@@ -52,6 +58,52 @@ impl Rom {
                     texts: Vec::new(),
                     font_size: 36,
                     height: 48,
+                },
+            ],
+            system_items: vec![
+                SystemItem {
+                    text: "０".to_string(),
+                    size: 36,
+                },
+                SystemItem {
+                    text: "１".to_string(),
+                    size: 36,
+                },
+                SystemItem {
+                    text: "２".to_string(),
+                    size: 36,
+                },
+                SystemItem {
+                    text: "３".to_string(),
+                    size: 36,
+                },
+                SystemItem {
+                    text: "４".to_string(),
+                    size: 36,
+                },
+                SystemItem {
+                    text: "５".to_string(),
+                    size: 36,
+                },
+                SystemItem {
+                    text: "６".to_string(),
+                    size: 36,
+                },
+                SystemItem {
+                    text: "７".to_string(),
+                    size: 36,
+                },
+                SystemItem {
+                    text: "８".to_string(),
+                    size: 36,
+                },
+                SystemItem {
+                    text: "９".to_string(),
+                    size: 36,
+                },
+                SystemItem {
+                    text: "".to_string(),
+                    size: 0,
                 },
             ],
             texts: vec![
