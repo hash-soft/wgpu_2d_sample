@@ -68,6 +68,7 @@ impl FrameInstance {
 }
 
 /// テクスチャがフレームより大きい場合はみ出す対応はしていない
+#[allow(unused)]
 pub fn make_frame_sprites(
     slice: &mut [FrameInstance],
     position: &(f32, f32),

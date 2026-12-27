@@ -1,10 +1,11 @@
 /// todo: glyphon を使っているものはバージョンが追い付くまで一時的にコメントアウト
 use sample01_minimal::{
     run_font_femtovg, run_font_femtovg_off_screen, run_off_screen_render, run_polygon_color_effect,
-    run_polygon_fade, run_polygon_simple, run_sprite_tilemap, run_texture_bindless,
-    run_texture_filter_blur_screen, run_texture_filter_color, run_texture_filter_noise,
-    run_texture_introduction, run_texture_multi_2d_array, run_texture_multi_bind_group,
-    run_texture_tiling, run_texture_uniform, run_viewport, run_viewport_stretch,
+    run_polygon_fade, run_polygon_simple, run_sprite_tilemap, run_step_initialize,
+    run_texture_bindless, run_texture_filter_blur_screen, run_texture_filter_color,
+    run_texture_filter_noise, run_texture_introduction, run_texture_multi_2d_array,
+    run_texture_multi_bind_group, run_texture_tiling, run_texture_uniform, run_viewport,
+    run_viewport_stretch,
 };
 
 fn main() -> anyhow::Result<()> {
@@ -43,6 +44,7 @@ fn main() -> anyhow::Result<()> {
                     "texture_filter_color" => 61,    // テクスチャフィルター：カラー
                     "texture_filter_blur_screen" => 62, // テクスチャフィルター：ぼかし
                     "sprite_tilemap" => 70, // スプライトをタイルマップのようにならべだけのもの
+                    "step_initialize" => 90,
                     // それ以外（数値でも特定の文字列でもない）ならデフォルト値
                     _ => default_run_id,
                 }
@@ -75,6 +77,7 @@ fn main() -> anyhow::Result<()> {
         61 => run_texture_filter_color::run(),
         62 => run_texture_filter_blur_screen::run(),
         70 => run_sprite_tilemap::run(),
-        _ => run_polygon_fade::run(),
+        90 => run_step_initialize::run(),
+        _ => run_step_initialize::run(),
     }
 }

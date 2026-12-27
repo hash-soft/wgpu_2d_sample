@@ -8,6 +8,7 @@ pub mod run_polygon_color_effect;
 pub mod run_polygon_fade;
 pub mod run_polygon_simple;
 pub mod run_sprite_tilemap;
+pub mod run_step_initialize;
 pub mod run_texture_bindless;
 pub mod run_texture_filter_blur_screen;
 pub mod run_texture_filter_color;

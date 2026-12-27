@@ -6,6 +6,7 @@ use glyphon::FontSystem;
 /// また、フォントのloadが成功したかも追加された数もわからないので
 /// 読み込み前後の数の差で判断する
 /// wghtに対応しているかは簡単にはわからないので対応はあきらめる
+#[allow(unused)]
 #[derive(Debug)]
 pub struct CustomFont {
     pub family: String,
@@ -13,6 +14,7 @@ pub struct CustomFont {
     pub available_weights: Vec<glyphon::Weight>,
 }
 impl CustomFont {
+    #[allow(unused)]
     pub fn load_font(font_system: &mut FontSystem, data: Vec<u8>) -> Option<Self> {
         // 読み込む前のフォントの総数を記憶
         let faces_before = font_system.db().faces().count();
@@ -48,6 +50,7 @@ impl CustomFont {
         })
     }
 
+    #[allow(unused)]
     pub fn load_system_font(font_system: &FontSystem, target_family: &str) -> Option<Self> {
         let mut family = String::new();
         let mut available_weights = Vec::new();
@@ -78,6 +81,7 @@ impl CustomFont {
     }
 
     /// 指定した Weight に最も近い利用可能な Weight を返す
+    #[allow(unused)]
     pub fn get_closest_weight(&self, target: glyphon::Weight) -> glyphon::Weight {
         // fontdb::Weight は内部に u16 の数値（0〜1000など）を持つため .0 でアクセス可能
         let target_val = target.0 as i32;
