@@ -1,0 +1,7 @@
+{
+    "rust-analyzer.cargo.target": null,
+    "rust-analyzer.check.targets": [
+        "wasm32-unknown-unknown"
+    ],
+    "rust-analyzer.diagnostics.enable": true
+}

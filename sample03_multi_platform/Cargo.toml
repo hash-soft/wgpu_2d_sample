@@ -1,0 +1,34 @@
+[package]
+name = "sample03_multi_platform"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+anyhow = "1.0"
+bytemuck = { version = "1.25", features = ["derive"] }
+log = "0.4"
+pollster = "1.0"
+wgpu = "31.0"
+winit = { version = "0.30", features = ["rwh_06"] }
+
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))'.dependencies]
+env_logger = "0.11"
+
+[target.'cfg(target_os = "android")'.dependencies]
+android_logger = "0.15"
+winit = { version = "0.30", features = ["android-native-activity"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+console_error_panic_hook = "0.1"
+console_log = "1.1"
+wgpu = { version = "31.0", features = ["webgl"] }
+web-sys = { version = "0.3", features = ["Document", "Window", "Element"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+
+[[bin]]
+name = "sample03_multi_platform_bin"
+path = "src/main.rs"

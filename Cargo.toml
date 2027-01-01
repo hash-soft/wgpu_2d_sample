@@ -9,4 +9,4 @@ edition = "2024"
 femtovg = { path = "vendor/femtovg" }
 
 [workspace]
-members = ["sample01_minimal", "sample02_composite"]
+members = ["sample01_minimal", "sample02_composite", "sample03_multi_platform"]
